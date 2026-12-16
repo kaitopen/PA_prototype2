@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenPLC to AE-RP2040 relay bridge
+After=network.target
+
+[Service]
+User=boringboar
+WorkingDirectory=/home/boringboar/Desktop/pa-prototype2
+ExecStart=/home/boringboar/Desktop/pa-prototype2/.venv/bin/python raspberry_pi/plc_bridge.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

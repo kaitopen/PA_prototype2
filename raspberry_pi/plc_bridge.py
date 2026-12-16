@@ -1,0 +1,89 @@
+"""Bridge: read a pattern number from OpenPLC (Modbus TCP) and send it to the AE-RP2040 over UART.
+
+OpenPLC's Modbus slave server must be enabled (default TCP port 502). The PLC program
+writes the pattern number to holding register 0 (%QW100). Values 1..5 are forwarded;
+0 and anything else are ignored.
+
+Run:  uv run python raspberry_pi/plc_bridge.py
+"""
+
+import logging
+import time
+
+import serial
+from pymodbus.client import ModbusTcpClient
+
+from relay_client import BAUD, PORT
+
+MODBUS_HOST = "localhost"
+MODBUS_PORT = 502
+REGISTER = 0  # holding register 0 = %QW100 in the PLC program
+POLL_S = 0.2
+VALID = range(1, 6)
+
+log = logging.getLogger("plc_bridge")
+
+
+def open_serial():
+    while True:
+        try:
+            ser = serial.Serial(PORT, BAUD, timeout=2)
+            log.info("Serial open: %s", PORT)
+            return ser
+        except serial.SerialException as exc:
+            log.warning("Serial open failed (%s); retrying in 5 s", exc)
+            time.sleep(5)
+
+
+def open_modbus():
+    while True:
+        client = ModbusTcpClient(MODBUS_HOST, port=MODBUS_PORT)
+        if client.connect():
+            log.info("Modbus connected: %s:%d", MODBUS_HOST, MODBUS_PORT)
+            return client
+        log.warning("Modbus connect failed; retrying in 5 s")
+        client.close()
+        time.sleep(5)
+
+
+def main():
+    ser = open_serial()
+    modbus = open_modbus()
+    last_sent = None
+    while True:
+        try:
+            rr = modbus.read_holding_registers(REGISTER, count=1)
+            if rr.isError():
+                raise ConnectionError(str(rr))
+            value = rr.registers[0]
+        except Exception as exc:
+            log.warning("Modbus read failed (%s); reconnecting", exc)
+            modbus.close()
+            time.sleep(2)
+            modbus = open_modbus()
+            continue
+
+        if value != last_sent and value in VALID:
+            try:
+                ser.write("{}\n".format(value).encode())
+                reply = ser.readline().decode(errors="replace").strip()
+            except serial.SerialException as exc:
+                log.warning("Serial write failed (%s); reopening", exc)
+                ser.close()
+                ser = open_serial()
+                continue
+            if reply:
+                log.info("Pattern %d -> %s", value, reply)
+                last_sent = value
+            else:
+                log.warning("Pattern %d sent, no reply from AE-RP2040; will retry", value)
+
+        time.sleep(POLL_S)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    try:
+        main()
+    except KeyboardInterrupt:
+        log.info("Stopped.")

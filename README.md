@@ -83,14 +83,14 @@ python3 raspberry_pi/relay_client.py 3      # send pattern 3 once and exit
 
 The Raspberry Pi runs OpenPLC. A PLC program writes the pattern number to a Modbus holding register, and `raspberry_pi/plc_bridge.py` forwards it to the AE-RP2040 over the same UART link.
 
-Data path: PLC program (`%QW100`) → OpenPLC Modbus slave (holding register 0, TCP 502) → `plc_bridge.py` → UART → AE-RP2040.
+Data path: PLC program (`%QW100`) → OpenPLC Modbus slave (holding register 100, TCP 502) → `plc_bridge.py` → UART → AE-RP2040.
 
 ### OpenPLC setup (web UI, on the Pi)
 
 1. Settings: enable the Modbus server (port 502) and save.
 2. Programs → Upload Program: upload `plc/sequence.st` and compile it.
 3. Start PLC. The relays step through patterns 1 to 5, one step per second.
-4. Confirm the register mapping on the Modbus page: holding register 0 should match `%QW100`.
+4. Confirm the register mapping on the Modbus page: holding register 100 should match `%QW100`.
 
 ### Bridge setup (on the Pi)
 
@@ -118,6 +118,21 @@ Run the bridge by hand instead of as a service (Ctrl-C to stop):
 ```sh
 uv run python raspberry_pi/plc_bridge.py
 ```
+
+## Pattern GUI on the Pi
+
+`raspberry_pi/pattern_gui.py` is a small window with buttons 1 to 5 and "Automatic sequence". It writes OpenPLC holding register 101 (`%QW101`). The PLC program uses that value when it is 1 to 5, and the bridge forwards the result to the AE-RP2040.
+
+Setup:
+
+1. Re-upload `plc/sequence.st` in OpenPLC, compile it, and start the PLC. The new program adds `%QW101`.
+2. Run the GUI on the Pi desktop (needs a display):
+
+```sh
+uv run python raspberry_pi/pattern_gui.py
+```
+
+The Raspberry Pi OS Python normally includes Tkinter. If the window doesn't open with a "No module named tkinter" error, run `sudo apt install python3-tk` and recreate the venv with `uv sync`.
 
 ## Syntax check on the host
 

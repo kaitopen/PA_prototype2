@@ -8,10 +8,6 @@ RELAY_PINS = [2, 3, 4, 5]
 # False: relay energises when the GPIO is driven HIGH.
 ACTIVE_LOW = False
 
-# DS18B20 temperature probe DATA line (1-Wire). Needs a 4.7k pull-up to 3.3V.
-# GP6 is free: relays use GP2..GP5, UART uses GP0/GP1.
-TEMP_PIN = 6
-
 # UART link from the Raspberry Pi (commands come in here).
 # GP0 = TX (to Pi RX), GP1 = RX (from Pi TX), shared GND required.
 UART_ID = 0

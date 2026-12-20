@@ -1,11 +1,13 @@
-"""Bridge: read a pattern number from OpenPLC (Modbus TCP) and send it to the AE-RP2040 over UART.
+"""Bridge: read a pattern number from OpenPLC (Modbus TCP) and send it to the relay AE-RP2040 over UART.
 
 OpenPLC's Modbus slave server must be enabled (default TCP port 502). The PLC program
 writes the pattern number to %QW100, which OpenPLC exposes as holding register 100. Values 1..5 are forwarded;
 0 and anything else are ignored.
 
-Every TEMP_POLL_S seconds it also asks the AE-RP2040 for the DS18B20 temperature ("T")
-and logs the reply. The temperature is report-only; it does not change the pattern.
+The temperature AE-RP2040 is a separate board on a second Pi UART (TEMP_PORT). Every
+TEMP_POLL_S seconds the bridge asks it for the temperature ("T") and logs the reply.
+The temperature is report-only. If the temperature port is missing or fails, the
+bridge keeps controlling the relays and retries the temperature port later.
 
 Run:  uv run python raspberry_pi/plc_bridge.py
 """
@@ -23,7 +25,11 @@ MODBUS_PORT = 502
 REGISTER = 100  # holding register 100 = %QW100 in the PLC program
 POLL_S = 0.2
 VALID = range(1, 6)
-TEMP_POLL_S = 5  # how often to ask the AE-RP2040 for the temperature
+
+TEMP_PORT = "/dev/ttyAMA1"  # second Pi UART (GPIO4 TXD / GPIO5 RXD), see README
+TEMP_BAUD = 115200
+TEMP_POLL_S = 5  # how often to ask the temperature board
+TEMP_TIMEOUT_S = 0.5  # short, so a silent temperature board cannot stall relay control
 
 log = logging.getLogger("plc_bridge")
 
@@ -39,6 +45,17 @@ def open_serial():
             time.sleep(5)
 
 
+def try_open_temp_serial():
+    """Open the temperature port once. Returns None if it is not available."""
+    try:
+        ser = serial.Serial(TEMP_PORT, TEMP_BAUD, timeout=TEMP_TIMEOUT_S)
+        log.info("Temperature serial open: %s", TEMP_PORT)
+        return ser
+    except serial.SerialException as exc:
+        log.warning("Temperature serial unavailable (%s); will retry", exc)
+        return None
+
+
 def open_modbus():
     while True:
         client = ModbusTcpClient(MODBUS_HOST, port=MODBUS_PORT)
@@ -51,15 +68,15 @@ def open_modbus():
 
 
 def poll_temperature(ser):
-    """Ask the AE-RP2040 for the temperature and log the reply.
+    """Ask the temperature board for the temperature and log the reply.
 
-    Returns False if the serial port failed and must be reopened.
+    Returns False if the port failed and must be closed and reopened.
     """
     try:
         ser.write(b"T\n")
         reply = ser.readline().decode(errors="replace").strip()
     except serial.SerialException as exc:
-        log.warning("Temperature request failed (%s); reopening serial", exc)
+        log.warning("Temperature request failed (%s); reopening", exc)
         return False
     if reply.startswith("TEMP "):
         log.info("Temperature %s C", reply[5:])
@@ -70,6 +87,7 @@ def poll_temperature(ser):
 
 def main():
     ser = open_serial()
+    temp_ser = try_open_temp_serial()
     modbus = open_modbus()
     last_sent = None
     last_seen = None
@@ -109,10 +127,11 @@ def main():
         now = time.monotonic()
         if now - last_temp >= TEMP_POLL_S:
             last_temp = now
-            if not poll_temperature(ser):
-                ser.close()
-                ser = open_serial()
-                continue
+            if temp_ser is None:
+                temp_ser = try_open_temp_serial()
+            if temp_ser is not None and not poll_temperature(temp_ser):
+                temp_ser.close()
+                temp_ser = None
 
         time.sleep(POLL_S)
 

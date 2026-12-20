@@ -4,13 +4,20 @@ Four 5V relay channels driven by an AE-RP2040 running MicroPython. A Raspberry P
 
 ## Files
 
-- `main.py`: entry point, runs on boot. Waits for pattern numbers (and `T`) on UART and sets the relays.
+- `main.py`: relay board entry point, runs on boot. Waits for pattern numbers on UART and sets the relays.
 - `relay.py`: `Relay` class. Wraps one GPIO pin and handles active-low or active-high logic.
-- `temp_sensor.py`: `TempSensor` class. Reads a DS18B20 temperature probe on a 1-Wire pin.
-- `config.py`: relay pins, active level, UART settings, temperature probe pin, and the pattern table (number to relay states).
+- `config.py`: relay pins, active level, UART settings, and the pattern table (number to relay states).
+- `temp_board/`: firmware for the separate temperature AE-RP2040 (no relays).
+  - `temp_board/main.py`: waits for `T` on UART and replies with the temperature.
+  - `temp_board/temp_sensor.py`: `TempSensor` class. Reads a DS18B20 probe on a 1-Wire pin.
+  - `temp_board/config.py`: probe pin and UART settings for that board.
 - `raspberry_pi/relay_client.py`: script to run on the Raspberry Pi. Sends a pattern number.
 
 ## Wiring
+
+Two AE-RP2040 boards: one for the relays, one for the temperature probe.
+
+### Relay AE-RP2040
 
 Relay module (on the breadboard):
 
@@ -21,18 +28,7 @@ Relay module (on the breadboard):
 | Relay IN1..IN4 | GPIO set in `RELAY_PINS` (GP2, GP3, GP4, GP5) |
 | LED (with resistor) | AE-RP2040 3.3V. The code does not drive it. |
 
-DROK waterproof DS18B20 temperature probe (report only, does not control relays):
-
-| Probe wire (usual DROK colour) | AE-RP2040 |
-| --- | --- |
-| Red (VCC) | 3.3V |
-| Black (GND) | GND |
-| Yellow (DATA) | GP6 (`TEMP_PIN` in `config.py`) |
-
-- Add a 4.7 kΩ pull-up resistor between DATA (GP6) and 3.3V. The 1-Wire line needs it.
-- Check the wire colours against the probe's label or datasheet before powering it.
-
-Raspberry Pi to AE-RP2040 (UART):
+Raspberry Pi to relay AE-RP2040 (UART0):
 
 | Raspberry Pi | AE-RP2040 |
 | --- | --- |
@@ -40,11 +36,40 @@ Raspberry Pi to AE-RP2040 (UART):
 | GPIO15 (pin 10, RXD) | GP0 (UART TX) |
 | GND (e.g. pin 6) | GND |
 
-Notes:
+### Temperature AE-RP2040
 
-- Connect the grounds of the Pi and the AE-RP2040. Without a shared ground, the UART signals are unreliable.
-- Cross TX and RX: Pi TX goes to RP2040 RX, and RP2040 TX goes to Pi RX.
-- Both boards use 3.3V logic. Do not connect the Pi's 5V pin to the AE-RP2040 GPIO pins.
+DROK waterproof DS18B20 temperature probe (report only, does not control relays):
+
+| Probe wire (usual DROK colour) | AE-RP2040 (temperature board) |
+| --- | --- |
+| Red (VCC) | 3.3V |
+| Black (GND) | GND |
+| Yellow (DATA) | GP6 (`TEMP_PIN` in `temp_board/config.py`) |
+
+- Add a 4.7 kΩ pull-up resistor between DATA (GP6) and 3.3V. The 1-Wire line needs it.
+- Check the wire colours against the probe's label or datasheet before powering it.
+
+Raspberry Pi to temperature AE-RP2040 (second UART, UART1 on the Pi):
+
+| Raspberry Pi | Temperature AE-RP2040 |
+| --- | --- |
+| GPIO4 (pin 7, TXD) | GP1 (UART RX) |
+| GPIO5 (pin 29, RXD) | GP0 (UART TX) |
+| GND (e.g. pin 9) | GND |
+
+Enable the second Pi UART once, in `/boot/firmware/config.txt`, then reboot:
+
+```sh
+dtoverlay=uart3,txd3_pin=4,rxd3_pin=5
+```
+
+After the reboot, `/dev/ttyAMA1` should exist. Check with `ls /dev/ttyAMA*`. The overlay name depends on the Pi model; if `uart3` does not produce `/dev/ttyAMA1`, check the Raspberry Pi documentation for the overlays your model supports.
+
+### Notes
+
+- Connect the grounds of the Pi, the relay AE-RP2040 and the temperature AE-RP2040. Without a shared ground, the UART signals are unreliable.
+- Cross TX and RX on both UART links: Pi TX goes to the board's RX, and the board's TX goes to Pi RX.
+- All boards use 3.3V logic. Do not connect the Pi's 5V pin to the AE-RP2040 GPIO pins.
 - The relay module is active-low: the relay energises when the GPIO is driven LOW. This is set by `ACTIVE_LOW` in `config.py`.
 
 ## Pattern table
@@ -61,23 +86,35 @@ Edit `PATTERNS` in `config.py` to change what each number does. Each entry lists
 
 ## Running on the AE-RP2040
 
-Install MicroPython, then copy the files with `mpremote`:
+Install MicroPython on each board, then copy the files with `mpremote`.
+
+Relay AE-RP2040:
 
 ```sh
-mpremote cp config.py relay.py temp_sensor.py main.py :
+mpremote cp config.py relay.py main.py :
 mpremote reset
 ```
 
-On boot, `main.py` prints `Ready: pattern number or T (temperature) on UART.` (or `Ready: no DS18B20 found; T will reply ERR TEMP.` if the probe is not detected). It replies `OK <number>` after each valid pattern command, or `ERR <text>` for an unknown one.
+Temperature AE-RP2040 (from the `temp_board/` folder):
 
-Temperature command:
+```sh
+cd temp_board
+mpremote cp config.py temp_sensor.py main.py :
+mpremote reset
+```
+
+On boot, the relay board prints `Ready: waiting for pattern number on UART.` It replies `OK <number>` after each valid pattern command, or `ERR <text>` for an unknown one.
+
+The temperature board prints `Ready: temperature board, send T.` (or `Ready: no DS18B20 found; T will reply ERR TEMP.` if the probe is not detected).
+
+Temperature command (temperature board only):
 
 | Sent | Reply |
 | --- | --- |
 | `T` | `TEMP 23.4` (degrees Celsius, one decimal) |
 | `T` with no probe or a failed read | `ERR TEMP` |
 
-The Raspberry Pi bridge sends `T` every 5 seconds and logs `Temperature 23.4 C`.
+The Raspberry Pi bridge sends `T` to the temperature board every 5 seconds and logs `Temperature 23.4 C`.
 
 To test without the Pi, open the console with `mpremote` and check the relays yourself, or send a number from another UART adapter.
 
@@ -160,5 +197,5 @@ The Raspberry Pi OS Python normally includes Tkinter. If the window doesn't open
 This checks syntax only. It does not run MicroPython or the Pi serial port.
 
 ```sh
-python3 -m py_compile main.py relay.py config.py raspberry_pi/relay_client.py
+python3 -m py_compile main.py relay.py config.py temp_board/main.py temp_board/temp_sensor.py temp_board/config.py raspberry_pi/relay_client.py raspberry_pi/plc_bridge.py
 ```

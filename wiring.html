@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PA_prototype2 wiring</title>
+<style>
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; max-width: 860px; margin: 2em auto; padding: 0 1em; color: #222; line-height: 1.5; }
+  h1 { border-bottom: 2px solid #333; padding-bottom: .3em; }
+  h2 { margin-top: 2em; border-bottom: 1px solid #ccc; padding-bottom: .2em; }
+  table { border-collapse: collapse; width: 100%; margin: .6em 0 1em; }
+  th, td { border: 1px solid #bbb; padding: .45em .7em; text-align: left; vertical-align: top; }
+  th { background: #f0f0f0; }
+  code, pre { background: #f5f5f5; font-family: Menlo, Consolas, monospace; }
+  code { padding: 0 .25em; border-radius: 3px; }
+  pre { padding: .7em 1em; border-radius: 4px; overflow-x: auto; }
+  .warn { background: #fff4e5; border-left: 4px solid #e69500; padding: .6em 1em; margin: 1em 0; }
+  .board { background: #eef5ff; border-left: 4px solid #3b7dd8; padding: .3em 1em; }
+</style>
+</head>
+<body>
+
+<h1>PA_prototype2: wiring</h1>
+
+<p>The system uses <strong>two AE-RP2040 boards</strong> and one Raspberry Pi:</p>
+<ul>
+  <li><strong>Relay AE-RP2040</strong>: drives the 4-channel relay module from pattern numbers sent by the Pi.</li>
+  <li><strong>Temperature AE-RP2040</strong>: reads a DROK DS18B20 waterproof probe and reports the temperature to the Pi.</li>
+</ul>
+
+<div class="warn">
+  <strong>Before powering anything:</strong> connect all grounds first. Both boards and the Pi must share GND.
+  Use <strong>3.3V logic only</strong>. Never connect the Pi's 5V pin to an AE-RP2040 GPIO pin.
+</div>
+
+<!-- ===================================================== -->
+<h2>1. Relay AE-RP2040</h2>
+
+<h3>Relay module</h3>
+<table>
+  <tr><th>From (AE-RP2040)</th><th>To (relay module)</th><th>Notes</th></tr>
+  <tr><td>GP2</td><td>IN1</td><td>Relay 1 control</td></tr>
+  <tr><td>GP3</td><td>IN2</td><td>Relay 2 control</td></tr>
+  <tr><td>GP4</td><td>IN3</td><td>Relay 3 control</td></tr>
+  <tr><td>GP5</td><td>IN4</td><td>Relay 4 control</td></tr>
+  <tr><td>5V</td><td>VCC</td><td>Relay module power</td></tr>
+  <tr><td>GND</td><td>GND</td><td>Common ground</td></tr>
+</table>
+
+<h3>Pi to relay AE-RP2040 (UART0)</h3>
+<table>
+  <tr><th>From (Raspberry Pi)</th><th>To (relay AE-RP2040)</th><th>Notes</th></tr>
+  <tr><td>GPIO14, pin 8 (TXD)</td><td>GP1 (UART RX)</td><td>Pi sends pattern numbers</td></tr>
+  <tr><td>GPIO15, pin 10 (RXD)</td><td>GP0 (UART TX)</td><td>Board replies OK or ERR</td></tr>
+  <tr><td>GND, pin 6</td><td>GND</td><td>Shared ground</td></tr>
+</table>
+
+<p>Optional: an LED with a resistor from 3.3V. The code does not drive it.</p>
+
+<!-- ===================================================== -->
+<h2>2. Temperature AE-RP2040</h2>
+
+<h3>DROK DS18B20 probe</h3>
+<table>
+  <tr><th>Probe wire (usual DROK colour)</th><th>To (temperature AE-RP2040)</th><th>Notes</th></tr>
+  <tr><td>Red (VCC)</td><td>3.3V</td><td>Use 3.3V, not 5V</td></tr>
+  <tr><td>Black (GND)</td><td>GND</td><td></td></tr>
+  <tr><td>Yellow (DATA)</td><td>GP6</td><td>1-Wire data. Needs the pull-up below.</td></tr>
+</table>
+
+<h3>Pull-up resistor</h3>
+<p>Connect a <strong>4.7 kΩ resistor</strong> between <strong>GP6</strong> and <strong>3.3V</strong>.
+Without it the probe cannot be read.</p>
+
+<pre>
+  3.3V ──┬──────────────── probe red (VCC)
+         │
+       4.7 kΩ
+         │
+  GP6 ───┴──────────────── probe yellow (DATA)
+
+  GND ─────────────────── probe black (GND)
+</pre>
+
+<div class="warn">
+  The wire colours above are the usual DROK layout. Check them against the label or datasheet
+  of your probe before connecting power.
+</div>
+
+<h3>Pi to temperature AE-RP2040 (second UART, UART1)</h3>
+<table>
+  <tr><th>From (Raspberry Pi)</th><th>To (temperature AE-RP2040)</th><th>Notes</th></tr>
+  <tr><td>GPIO4, pin 7 (TXD)</td><td>GP1 (UART RX)</td><td>Pi asks for the temperature with <code>T</code></td></tr>
+  <tr><td>GPIO5, pin 29 (RXD)</td><td>GP0 (UART TX)</td><td>Board replies <code>TEMP 23.4</code> or <code>ERR TEMP</code></td></tr>
+  <tr><td>GND, pin 9</td><td>GND</td><td>Shared ground</td></tr>
+</table>
+
+<p>The Pi needs this line in <code>/boot/firmware/config.txt</code>, followed by a reboot:</p>
+<pre>dtoverlay=uart3,txd3_pin=4,rxd3_pin=5</pre>
+<p>Afterwards, <code>ls /dev/ttyAMA*</code> should list <code>/dev/ttyAMA1</code>.</p>
+
+<!-- ===================================================== -->
+<h2>Connections at a glance</h2>
+<pre>
+                    Raspberry Pi
+             ┌──────────────────────────┐
+             │ GPIO14/15  (UART0)       │───── UART ─────▶ Relay AE-RP2040
+             │ GPIO4/5    (UART1)       │───── UART ─────▶ Temperature AE-RP2040
+             │ GND                      │───── GND ──────▶ both boards
+             └──────────────────────────┘
+
+  Relay AE-RP2040                     Temperature AE-RP2040
+  GP2..GP5 ──▶ relay IN1..IN4         GP6 ──┬── probe DATA   (4.7 kΩ pull-up to 3.3V)
+  5V ────────▶ relay VCC              3.3V ─┴── probe VCC
+  GND ───────▶ relay GND              GND ───── probe GND
+</pre>
+
+<h2>Important settings in the code</h2>
+<ul>
+  <li><code>config.py</code> (relay board): <code>ACTIVE_LOW</code>. Set it to match your relay module.
+      The README says the module is active-low, but the code currently sets <code>False</code>. Check which is right for your module.</li>
+  <li><code>temp_board/config.py</code>: <code>TEMP_PIN = 6</code> for the probe.</li>
+  <li><code>raspberry_pi/plc_bridge.py</code>: <code>TEMP_PORT = "/dev/ttyAMA1"</code> for the temperature board.</li>
+</ul>
+
+</body>
+</html>

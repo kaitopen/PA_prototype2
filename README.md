@@ -4,9 +4,10 @@ Four 5V relay channels driven by an AE-RP2040 running MicroPython. A Raspberry P
 
 ## Files
 
-- `main.py`: entry point, runs on boot. Waits for pattern numbers on UART and sets the relays.
+- `main.py`: entry point, runs on boot. Waits for pattern numbers (and `T`) on UART and sets the relays.
 - `relay.py`: `Relay` class. Wraps one GPIO pin and handles active-low or active-high logic.
-- `config.py`: relay pins, active level, UART settings, and the pattern table (number to relay states).
+- `temp_sensor.py`: `TempSensor` class. Reads a DS18B20 temperature probe on a 1-Wire pin.
+- `config.py`: relay pins, active level, UART settings, temperature probe pin, and the pattern table (number to relay states).
 - `raspberry_pi/relay_client.py`: script to run on the Raspberry Pi. Sends a pattern number.
 
 ## Wiring
@@ -19,6 +20,17 @@ Relay module (on the breadboard):
 | Relay module GND | AE-RP2040 GND |
 | Relay IN1..IN4 | GPIO set in `RELAY_PINS` (GP2, GP3, GP4, GP5) |
 | LED (with resistor) | AE-RP2040 3.3V. The code does not drive it. |
+
+DROK waterproof DS18B20 temperature probe (report only, does not control relays):
+
+| Probe wire (usual DROK colour) | AE-RP2040 |
+| --- | --- |
+| Red (VCC) | 3.3V |
+| Black (GND) | GND |
+| Yellow (DATA) | GP6 (`TEMP_PIN` in `config.py`) |
+
+- Add a 4.7 kΩ pull-up resistor between DATA (GP6) and 3.3V. The 1-Wire line needs it.
+- Check the wire colours against the probe's label or datasheet before powering it.
 
 Raspberry Pi to AE-RP2040 (UART):
 
@@ -52,11 +64,20 @@ Edit `PATTERNS` in `config.py` to change what each number does. Each entry lists
 Install MicroPython, then copy the files with `mpremote`:
 
 ```sh
-mpremote cp config.py relay.py main.py :
+mpremote cp config.py relay.py temp_sensor.py main.py :
 mpremote reset
 ```
 
-On boot, `main.py` prints `Ready: waiting for pattern number on UART.` It replies `OK <number>` after each valid command, or `ERR <text>` for an unknown one.
+On boot, `main.py` prints `Ready: pattern number or T (temperature) on UART.` (or `Ready: no DS18B20 found; T will reply ERR TEMP.` if the probe is not detected). It replies `OK <number>` after each valid pattern command, or `ERR <text>` for an unknown one.
+
+Temperature command:
+
+| Sent | Reply |
+| --- | --- |
+| `T` | `TEMP 23.4` (degrees Celsius, one decimal) |
+| `T` with no probe or a failed read | `ERR TEMP` |
+
+The Raspberry Pi bridge sends `T` every 5 seconds and logs `Temperature 23.4 C`.
 
 To test without the Pi, open the console with `mpremote` and check the relays yourself, or send a number from another UART adapter.
 

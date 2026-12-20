@@ -4,6 +4,9 @@ OpenPLC's Modbus slave server must be enabled (default TCP port 502). The PLC pr
 writes the pattern number to %QW100, which OpenPLC exposes as holding register 100. Values 1..5 are forwarded;
 0 and anything else are ignored.
 
+Every TEMP_POLL_S seconds it also asks the AE-RP2040 for the DS18B20 temperature ("T")
+and logs the reply. The temperature is report-only; it does not change the pattern.
+
 Run:  uv run python raspberry_pi/plc_bridge.py
 """
 
@@ -20,6 +23,7 @@ MODBUS_PORT = 502
 REGISTER = 100  # holding register 100 = %QW100 in the PLC program
 POLL_S = 0.2
 VALID = range(1, 6)
+TEMP_POLL_S = 5  # how often to ask the AE-RP2040 for the temperature
 
 log = logging.getLogger("plc_bridge")
 
@@ -46,11 +50,30 @@ def open_modbus():
         time.sleep(5)
 
 
+def poll_temperature(ser):
+    """Ask the AE-RP2040 for the temperature and log the reply.
+
+    Returns False if the serial port failed and must be reopened.
+    """
+    try:
+        ser.write(b"T\n")
+        reply = ser.readline().decode(errors="replace").strip()
+    except serial.SerialException as exc:
+        log.warning("Temperature request failed (%s); reopening serial", exc)
+        return False
+    if reply.startswith("TEMP "):
+        log.info("Temperature %s C", reply[5:])
+    else:
+        log.warning("Temperature request: unexpected reply %r", reply)
+    return True
+
+
 def main():
     ser = open_serial()
     modbus = open_modbus()
     last_sent = None
     last_seen = None
+    last_temp = 0.0
     while True:
         try:
             rr = modbus.read_holding_registers(REGISTER, count=1)
@@ -82,6 +105,14 @@ def main():
                 last_sent = value
             else:
                 log.warning("Pattern %d sent, no reply from AE-RP2040; will retry", value)
+
+        now = time.monotonic()
+        if now - last_temp >= TEMP_POLL_S:
+            last_temp = now
+            if not poll_temperature(ser):
+                ser.close()
+                ser = open_serial()
+                continue
 
         time.sleep(POLL_S)
 

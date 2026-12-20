@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "pyserial>=3.5",
     "pymodbus>=3.6",
+    "matplotlib>=3.11.2",
 ]
 
 [tool.uv]

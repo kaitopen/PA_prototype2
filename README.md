@@ -192,10 +192,27 @@ uv run python raspberry_pi/pattern_gui.py
 
 The Raspberry Pi OS Python normally includes Tkinter. If the window doesn't open with a "No module named tkinter" error, run `sudo apt install python3-tk` and recreate the venv with `uv sync`.
 
+## Temperature trend graph on the Pi
+
+`plc_bridge.py` appends every temperature reading to `data/temperature.csv` in the project folder (columns `timestamp,temperature_c`). `raspberry_pi/temp_graph.py` reads that file and redraws the graph every 2 seconds, showing the last 60 minutes.
+
+1. Keep `plc_bridge.py` running in one terminal, so the file keeps growing.
+2. In a second terminal, on the Pi desktop (needs a display):
+
+```sh
+cd ~/Desktop/PA_prototype2
+uv sync                                  # installs matplotlib (first time only)
+uv run python raspberry_pi/temp_graph.py
+```
+
+The window title shows the latest reading and its time. The graph window and the bridge are independent, so you can close the graph without stopping control.
+
+The data file is not in git (it is listed in `.gitignore`). To start a new record, stop the bridge and delete `data/temperature.csv`.
+
 ## Syntax check on the host
 
 This checks syntax only. It does not run MicroPython or the Pi serial port.
 
 ```sh
-python3 -m py_compile main.py relay.py config.py temp_board/main.py temp_board/temp_sensor.py temp_board/config.py raspberry_pi/relay_client.py raspberry_pi/plc_bridge.py
+python3 -m py_compile main.py relay.py config.py temp_board/main.py temp_board/temp_sensor.py temp_board/config.py raspberry_pi/relay_client.py raspberry_pi/plc_bridge.py raspberry_pi/temp_graph.py
 ```

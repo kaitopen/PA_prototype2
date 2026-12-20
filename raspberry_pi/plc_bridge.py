@@ -26,7 +26,7 @@ REGISTER = 100  # holding register 100 = %QW100 in the PLC program
 POLL_S = 0.2
 VALID = range(1, 6)
 
-TEMP_PORT = "/dev/ttyAMA1"  # second Pi UART (GPIO4 TXD / GPIO5 RXD), see README
+TEMP_PORT = "/dev/ttyAMA2"  # second Pi UART (GPIO4 TXD / GPIO5 RXD), see README
 TEMP_BAUD = 115200
 TEMP_POLL_S = 5  # how often to ask the temperature board
 TEMP_TIMEOUT_S = 0.5  # short, so a silent temperature board cannot stall relay control

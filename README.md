@@ -60,10 +60,10 @@ Raspberry Pi to temperature AE-RP2040 (second UART, UART1 on the Pi):
 Enable the second Pi UART once, in `/boot/firmware/config.txt`, then reboot:
 
 ```sh
-dtoverlay=uart3,txd3_pin=4,rxd3_pin=5
+dtoverlay=uart2
 ```
 
-After the reboot, `/dev/ttyAMA1` should exist. Check with `ls /dev/ttyAMA*`. The overlay name depends on the Pi model; if `uart3` does not produce `/dev/ttyAMA1`, check the Raspberry Pi documentation for the overlays your model supports.
+After the reboot, `/dev/ttyAMA2` should exist. Check with `ls /dev/ttyAMA*`. The overlay name depends on the Pi model; on a Raspberry Pi 5, `uart2` uses GPIO4 (TX) and GPIO5 (RX) by default.
 
 ### Notes
 

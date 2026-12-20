@@ -95,8 +95,8 @@ Without it the probe cannot be read.</p>
 </table>
 
 <p>The Pi needs this line in <code>/boot/firmware/config.txt</code>, followed by a reboot:</p>
-<pre>dtoverlay=uart3,txd3_pin=4,rxd3_pin=5</pre>
-<p>Afterwards, <code>ls /dev/ttyAMA*</code> should list <code>/dev/ttyAMA1</code>.</p>
+<pre>dtoverlay=uart2</pre>
+<p>Afterwards, <code>ls /dev/ttyAMA*</code> should list <code>/dev/ttyAMA2</code>.</p>
 
 <!-- ===================================================== -->
 <h2>Connections at a glance</h2>
@@ -119,7 +119,7 @@ Without it the probe cannot be read.</p>
   <li><code>config.py</code> (relay board): <code>ACTIVE_LOW</code>. Set it to match your relay module.
       The README says the module is active-low, but the code currently sets <code>False</code>. Check which is right for your module.</li>
   <li><code>temp_board/config.py</code>: <code>TEMP_PIN = 6</code> for the probe.</li>
-  <li><code>raspberry_pi/plc_bridge.py</code>: <code>TEMP_PORT = "/dev/ttyAMA1"</code> for the temperature board.</li>
+  <li><code>raspberry_pi/plc_bridge.py</code>: <code>TEMP_PORT = "/dev/ttyAMA2"</code> for the temperature board.</li>
 </ul>
 
 </body>
